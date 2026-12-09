@@ -16,6 +16,12 @@ def chunk_text(text: str, max_chars: int = 512, overlap: int = 64) -> list[str]:
     n = len(body)
     while start < n:
         end = min(n, start + max_chars)
+        if end < n:
+            # Prefer a space so a word stays whole. Skip the snap when
+            # the next window would not move forward.
+            snap = body.rfind(" ", start, end)
+            if snap > start + overlap:
+                end = snap
         chunks.append(body[start:end])
         if end >= n:
             break

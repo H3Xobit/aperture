@@ -17,6 +17,15 @@ class ChunkerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             chunk_text("hello", max_chars=32, overlap=32)
 
+    def test_space_keeps_a_word_whole(self) -> None:
+        word = "unbrokenlongtoken"
+        text = ("w " * 12) + word + " tail"
+        parts = chunk_text(text, max_chars=40, overlap=8)
+        self.assertTrue(any(word in part.split() for part in parts))
+        for part in parts:
+            for tok in part.split():
+                self.assertFalse(word.startswith(tok) and tok != word)
+
 
 if __name__ == "__main__":
     unittest.main()
