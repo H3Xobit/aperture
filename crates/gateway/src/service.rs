@@ -171,7 +171,7 @@ impl Gateway for GatewayService {
     ) -> Result<Response<SearchResponse>, Status> {
         let tenant = tenant_id(&request)?;
         let body = request.into_inner();
-        let top_k = if body.top_k == 0 { 5 } else { body.top_k as usize };
+        let top_k = crate::search::requested_top_k(body.top_k);
         let hits = self
             .search_docs(&tenant, &body.query, top_k)
             .await

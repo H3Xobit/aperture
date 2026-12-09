@@ -1,5 +1,14 @@
 use serde::Serialize;
 
+/// `0` is the proto3 and JSON stand-in for "unset". Search uses 5.
+pub fn requested_top_k(top_k: u32) -> usize {
+    if top_k == 0 {
+        5
+    } else {
+        top_k as usize
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Document {
     pub id: String,
@@ -126,6 +135,12 @@ mod tests {
         assert!(hits.iter().all(|h| h.tenant_id.starts_with("2222")));
         assert!(hits.iter().all(|h| !h.snippet.to_lowercase().contains("acme")));
         assert!(hits.iter().all(|h| !h.snippet.to_lowercase().contains("adhesives")));
+    }
+
+    #[test]
+    fn zero_top_k_uses_the_default_page() {
+        assert_eq!(requested_top_k(0), 5);
+        assert_eq!(requested_top_k(8), 8);
     }
 
     #[test]

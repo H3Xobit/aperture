@@ -109,7 +109,7 @@ async fn search(
         Err(code) => return code.into_response(),
     };
     let svc = gateway(&st);
-    let k = body.top_k.unwrap_or(5) as usize;
+    let k = aperture_gateway::search::requested_top_k(body.top_k.unwrap_or(0));
     match svc.search_docs(&tenant, &body.query, k).await {
         Ok(hits) => Json(hits).into_response(),
         Err(SearchError::UnknownTenant) => StatusCode::FORBIDDEN.into_response(),
