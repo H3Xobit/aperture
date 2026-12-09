@@ -5,6 +5,7 @@ const TENANTS = [
 
 let active = TENANTS[0];
 let token = "";
+let searchGen = 0;
 
 const tenantsEl = document.getElementById("tenants");
 const hitsEl = document.getElementById("hits");
@@ -21,33 +22,41 @@ function renderTenants() {
     b.textContent = t.label;
     if (t.slug === active.slug) b.classList.add("active");
     b.addEventListener("click", () => {
+      if (t.slug === active.slug) return;
+      searchGen += 1;
       active = t;
       token = "";
+      hitsEl.innerHTML = "";
+      errorEl.textContent = "";
+      statusEl.textContent = t.label;
+      streamEl.textContent = "Switch tenant, then search.";
       renderTenants();
     });
     tenantsEl.appendChild(b);
   }
 }
 
-async function authenticate() {
+async function authenticate(tenant) {
   const res = await fetch("/v1/auth", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ tenant_key: active.key }),
+    body: JSON.stringify({ tenant_key: tenant.key }),
   });
   if (!res.ok) throw new Error("auth failed");
-  const body = await res.json();
-  token = body.access_token;
-  statusEl.textContent = `${body.tenant_slug} · ${body.tenant_id.slice(0, 8)}`;
-  return body;
+  return await res.json();
 }
 
 async function search() {
+  const gen = ++searchGen;
+  const tenant = active;
   errorEl.textContent = "";
   hitsEl.innerHTML = "";
   streamEl.textContent = "Searching…";
   try {
-    const session = await authenticate();
+    const session = await authenticate(tenant);
+    if (gen !== searchGen) return;
+    token = session.access_token;
+    statusEl.textContent = `${session.tenant_slug} · ${session.tenant_id.slice(0, 8)}`;
     const res = await fetch("/v1/search", {
       method: "POST",
       headers: {
@@ -56,9 +65,11 @@ async function search() {
       },
       body: JSON.stringify({ query: queryEl.value, top_k: 8 }),
     });
+    if (gen !== searchGen) return;
     if (res.status === 429) throw new Error("rate limited");
     if (!res.ok) throw new Error(`search ${res.status}`);
     const hits = await res.json();
+    if (gen !== searchGen) return;
     if (!hits.length) {
       hitsEl.innerHTML = "<li><p>No citations for this tenant.</p></li>";
       streamEl.textContent = "No stream. Empty result set.";
@@ -78,6 +89,7 @@ async function search() {
       .map((h) => `${h.title}: ${h.snippet}`)
       .join("\n\n");
   } catch (err) {
+    if (gen !== searchGen) return;
     errorEl.textContent = String(err.message || err);
     streamEl.textContent = "";
   }
