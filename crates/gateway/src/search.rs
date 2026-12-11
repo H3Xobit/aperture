@@ -1,4 +1,25 @@
+use std::collections::BTreeSet;
+
 use serde::Serialize;
+
+/// Split text the same way chunk ranking does: lowercase words and numbers.
+pub fn query_terms(text: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut cur = String::new();
+    for ch in text.chars() {
+        if ch.is_alphanumeric() || ch == '_' {
+            for lower in ch.to_lowercase() {
+                cur.push(lower);
+            }
+        } else if !cur.is_empty() {
+            out.insert(std::mem::take(&mut cur));
+        }
+    }
+    if !cur.is_empty() {
+        out.insert(cur);
+    }
+    out
+}
 
 /// `0` is the proto3 and JSON stand-in for "unset". Search uses 5.
 pub fn requested_top_k(top_k: u32) -> usize {
@@ -83,25 +104,34 @@ impl CollectionStore {
     }
 
     pub fn search(&self, tenant_id: &str, query: &str, top_k: usize) -> Vec<Hit> {
-        let q = query.trim().to_lowercase();
-        if q.is_empty() || tenant_id.is_empty() {
+        let wanted = query_terms(query);
+        if wanted.is_empty() || tenant_id.is_empty() {
             return Vec::new();
         }
+        let mut scored: Vec<(usize, usize, Hit)> = Vec::new();
+        for (index, doc) in self.docs.iter().enumerate() {
+            if doc.tenant_id != tenant_id {
+                continue;
+            }
+            let passage = format!("{} {}", doc.title, doc.body);
+            let score = wanted.intersection(&query_terms(&passage)).count();
+            if score == 0 {
+                continue;
+            }
+            scored.push((
+                score,
+                index,
+                Hit {
+                    document_id: doc.id.clone(),
+                    title: doc.title.clone(),
+                    snippet: doc.body.clone(),
+                    tenant_id: doc.tenant_id.clone(),
+                },
+            ));
+        }
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let k = top_k.clamp(1, 20);
-        self.docs
-            .iter()
-            .filter(|d| d.tenant_id == tenant_id)
-            .filter(|d| {
-                d.title.to_lowercase().contains(&q) || d.body.to_lowercase().contains(&q)
-            })
-            .take(k)
-            .map(|d| Hit {
-                document_id: d.id.clone(),
-                title: d.title.clone(),
-                snippet: d.body.clone(),
-                tenant_id: d.tenant_id.clone(),
-            })
-            .collect()
+        scored.into_iter().take(k).map(|(_, _, hit)| hit).collect()
     }
 }
 
@@ -141,6 +171,22 @@ mod tests {
     fn zero_top_k_uses_the_default_page() {
         assert_eq!(requested_top_k(0), 5);
         assert_eq!(requested_top_k(8), 8);
+    }
+
+    #[test]
+    fn spaced_words_find_the_acme_forecast() {
+        let store = CollectionStore::demo();
+        let hits = store.search(
+            "11111111-1111-1111-1111-111111111111",
+            "adhesives plant",
+            5,
+        );
+        assert!(!hits.is_empty());
+        assert_eq!(hits[0].document_id, "doc-acme-forecast");
+        assert!(hits.iter().all(|h| h.tenant_id.starts_with("1111")));
+        assert!(hits
+            .iter()
+            .all(|h| !h.snippet.to_lowercase().contains("northwind")));
     }
 
     #[test]

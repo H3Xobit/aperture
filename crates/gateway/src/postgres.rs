@@ -261,21 +261,7 @@ fn rows_to_hits(rows: Vec<sqlx::postgres::PgRow>) -> Vec<Hit> {
 }
 
 fn terms(text: &str) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    let mut cur = String::new();
-    for ch in text.chars() {
-        if ch.is_alphanumeric() || ch == '_' {
-            for lower in ch.to_lowercase() {
-                cur.push(lower);
-            }
-        } else if !cur.is_empty() {
-            out.insert(std::mem::take(&mut cur));
-        }
-    }
-    if !cur.is_empty() {
-        out.insert(cur);
-    }
-    out
+    crate::search::query_terms(text)
 }
 
 fn rank_chunks_by_overlap(rows: Vec<sqlx::postgres::PgRow>, query: &str, top_k: usize) -> Vec<Hit> {
